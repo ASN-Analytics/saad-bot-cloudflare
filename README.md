@@ -1,82 +1,55 @@
-# سعد — بوت تيليجرام على Cloudflare Workers
+# بوت سعد — Cloudflare Worker
 
-نسخة أسرع من نسخة GitHub Actions: الكرون بيشتغل **كل دقيقة** بدل ٥، فمعدل الرد دقيقة تقريبًا.
+سعد: بوت تيليجرام بيرد على رسايل الشغل بلهجة مصرية، شغال على Cloudflare Workers.
 
-نفس المنطق بالظبط: بيقرا الرسايل الجديدة من الشات الخاص (`1810982610`) وجروب الشركة (`-1006064480747`)، يسأل Gemini بصوت «سعد»، يرد في نفس الشات، ويأكد الـupdates اللي رد عليها بس.
+## إزاي بيشتغل
 
-## ⚠️ قبل ما تشغّل: اقفل نسخة GitHub Actions
+- تيليجرام بيبعت كل رسالة على `/webhook` — مفيش polling ومفيش cron للردود، فالرد فوري (ثواني).
+- الـWorker بيتحقق من هيدر `X-Telegram-Bot-Api-Secret-Token` قبل أي حاجة، وأي request من غيره بيرجع 403.
+- بيرد 200 لتيليجرام على طول ويكمّل الرد في الخلفية، فمفيش تكرار ولا timeouts.
+- الكرون `* * * * *` احتياطي بس: بيعيد تسجيل الـwebhook واسم البوت كل دقيقة.
 
-مينفعش الاتنين شغالين على نفس توكن البوت. كل واحد فيهم بيسحب التحديثات من التاني، فالردود هتتلخبط وتضيع.
+## المميزات
 
-من ريبو GitHub: تبويب **Actions** → «Saad Bot» → **...** → **Disable workflow**.
+- **نصوص:** رد قصير (سطر أو سطرين) بلهجة مصرية، من غير اختراع أرقام أو بيانات.
+- **صور:** بياخد أكبر مقاس، ينزّلها، ويبعتها لـGemini كـ`inline_data` مع الكابشن (أو تعليمات افتراضية) ويرد بوصف.
+- **مستندات:** PDF أو صورة لحد 18MB. أي نوع تاني: «نوع مستند مش مدعوم».
+- لو التحميل فشل أو الملف كبير: «مقدرتش أفتح الصورة، ابعتها تاني».
+- **قواعد الرد في الجروبات:** يرد بس لو الرسالة فيها «سعد» أو «@Samboo_EG_Bot»، أو هي reply على رسالة منه، أو أمر يبدأ بـ`/`. غير كده يسكت خالص.
+- **رسايل البوتات بتتجاهل تمامًا** (`from.is_bot`) — مش بيرد على بوتات تانية.
+- **الشات الخاص المسموح:** يرد على كل رسالة (إلا لو مرسلها بوت).
+- **منع التكرار:** كل رسالة بتتسجل في KV، فلو تيليجرام بعت نفس الـupdate تاني ميردش مرتين.
+- **سجل:** كل رد وكل تجاهل بيتسجل في KV بمفتاح لوحده (`e:<timestamp>`)، وبيفضل 7 أيام.
+- لو موديل Gemini رجع 429/503، بيجرّب اللي بعده: `gemini-3.6-flash` → `3.8-flash` → `3.5-flash-lite` → `3-flash-preview`.
 
-## الطريقة الأسهل: من داشبورد Cloudflare (من غير أي CLI)
+## المتغيرات المطلوبة (Secrets)
 
-1. اعمل حساب مجاني على https://dash.cloudflare.com/sign-up
-2. **Workers & Pages** → **Create** → **Start with Hello World!** → سمّي الWorker `saad-bot` → **Deploy**.
-3. **Edit code** → امسح الكود اللي فيه → الصق كل اللي في `worker.js` → **Deploy**.
-4. **Settings** → **Variables and Secrets** → ضيف اتنين، نوعهم **Secret**:
-   - `TELEGRAM_BOT_TOKEN` = توكن البوت من @BotFather
-   - `GEMINI_API_KEY` = المفتاح المجاني من https://aistudio.google.com/apikey
-5. **Settings** → **Triggers** → **Cron Triggers** → **Add Cron Trigger** → اكتب `* * * * *` → Add.
-6. استنى دقيقة، وابعت رسالة للبوت. لو عايز تشوف اللي حصل: **Logs** → **Live** (أو Workers Logs).
+| الاسم | إيه هو |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | توكن البوت من @BotFather |
+| `GEMINI_API_KEY` | مفتاح Gemini API |
+| `WEBHOOK_SECRET` | سر عشوائي، لازم يطابق اللي بيتبعت في `setWebhook` |
+| `RUN_KEY` | اختياري، لحماية `/setup` و`/lastlog` |
 
-الكرون بياخد لحد ١٥ دقيقة عشان يتفعّل أول مرة بعد ما تضيفه.
+## الـBindings
 
-## الطريقة التانية: بـwrangler (لو على كمبيوتر)
+- KV namespace باسم **`LOGS`** — للسجل ومنع التكرار.
 
-```bash
-npm install -g wrangler
-wrangler login
-wrangler deploy
-wrangler secret put TELEGRAM_BOT_TOKEN
-wrangler secret put GEMINI_API_KEY
-```
+## الـEndpoints
 
-الملف `wrangler.toml` فيه الكرون جاهز، فالـ`wrangler deploy` لوحده كفاية.
+- `GET /` → «سعد شغال» (للتأكد إن الـWorker عايش).
+- `POST /webhook` → تيليجرام بيبعت هنا.
+- `GET /setup?key=RUN_KEY` → يسجّل الـwebhook ويعرض `getWebhookInfo`.
+- `GET /lastlog?key=RUN_KEY` → آخر 20 حدث من السجل.
 
-## مفتاح API لـCloudflare — محتاج ولا لأ؟
+## النشر
 
-- **لو هتنشر من الداشبورد (الطريقة الأولى): مش محتاج أي مفتاح.** بتدخل بحسابك وتعمل كل حاجة.
-- **لو حد تاني (أو أنا) هننشر بدالك:** محتاج API Token من **My Profile → API Tokens → Create Token** بقالب **Edit Cloudflare Workers** (بيغطي `Workers Scripts: Edit` + `Account Settings: Read`)، وكمان **Account ID** من صفحة الـOverview.
-  التوكن ده سر دائم، فمتحطوش في شات — بيتم حفظه في الـvault.
+1. اعمل KV namespace واربطه بالـWorker باسم `LOGS`.
+2. ضيف السيكرتس اللي فوق.
+3. انشر: `wrangler deploy` (أو من الـAPI) — مع تفعيل الكرون `* * * * *`.
+4. نادي `/setup?key=RUN_KEY` مرة واحدة عشان يتسجل الـwebhook.
+5. عطّل أي حاجة بتعمل `getUpdates` — مش بتشتغل مع الـwebhook وبتعمل تعارض.
 
-## حدود الخطة المجانية (ديسمبر ٢٠٢٦)
+## الشاتات المسموحة
 
-| الحاجة | الحد المجاني | استهلاكنا |
-| --- | --- | --- |
-| الطلبات | ١٠٠٬٠٠٠ في اليوم | ١٬٤٤٠ (كرون كل دقيقة) |
-| CPU لكل تشغيل | ١٠ مللي ثانية | الاستهلاك شبه صفر، الوقت كله مستني رد تيليجرام وGemini |
-| عدد الـCron Triggers | ٥ للحساب | ١ |
-
-المصادر: https://developers.cloudflare.com/workers/platform/limits/ و https://developers.cloudflare.com/workers/configuration/cron-triggers/
-
-## الفرق عن نسخة GitHub
-
-| | GitHub Actions | Cloudflare Workers |
-| --- | --- | --- |
-| سرعة الرد | لحد ٥–١٥ دقيقة | دقيقة تقريبًا |
-| التفعيل | `*/5 * * * *` | `* * * * *` |
-| بيتوقف لوحده؟ | أيوه بعد ٦٠ يوم من غير نشاط في الريبو | لأ |
-
-## الملفات
-
-- `worker.js` — الكود كله (ES module، `scheduled` + `fetch`).
-- `wrangler.toml` — إعداد النشر والكرون.
-- `README.md` — ده الملف.
-
-## تعديل شخصية سعد
-
-الشخصية والقواعد في `SYSTEM_PROMPT` جوه `worker.js`. عدّل، واعمل Deploy تاني.
-
-الموديلات في `MODELS`: الأول `gemini-3.8-flash` (مجاني)، ووراه بدائل لو رجع 404/429/503.
-
-## اختبار يدوي (اختياري)
-
-لو ضفت سيكرت اسمه `RUN_KEY` بأي قيمة، تقدر تشغّل البوت مرة على طول من غير ما تستنى الكرون:
-
-```bash
-curl -X GET "https://saad-bot.<حسابك>.workers.dev/run" -H "x-run-key: <قيمة RUN_KEY>"
-```
-
-بيرجع لك لوج التشغيل كنص. لو `RUN_KEY` مش متظبط، المسار ده بيرفض كل الطلبات.
+`1810982610` (الشات الخاص) و`-1006064480747` (جروب الشركة). للتعديل: `ALLOWED_CHATS` في أول `worker.js`.
