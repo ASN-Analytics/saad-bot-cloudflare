@@ -7,12 +7,12 @@ const BOT_USERNAME = "samboo_eg_bot";
 const MAX_INPUT_CHARS = 1500;
 const FETCH_TIMEOUT_MS = 20000;
 
-// أول موديل متاح على الـFree tier في ديسمبر 2026، والباقي بدائل لو رجع 404/429/503
-// (gemini-3.8-flash كتير بيرجع 503 وقت الزحمة، فـ3.6-flash قبله)
+// gemini-3.5-flash-lite هو اللي بيرد فعلًا على الـFree tier دلوقتي (3.6 و3.8 بيرجعوا 429/503)،
+// فبيتبعت الأول عشان الرد ميعطلش على نداءين فاشلين. والباقي بدائل بالترتيب لو رجع 404/429/503
 const MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
   "gemini-3.8-flash",
-  "gemini-3.5-flash-lite",
   "gemini-3-flash-preview",
 ];
 
