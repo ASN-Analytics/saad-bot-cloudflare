@@ -233,9 +233,9 @@ async function askGemini(env, text, sender, inline) {
 function isAddressedToSaad(msg, text) {
   const t = (text || "").toLowerCase();
   if (t.includes("سعد") || t.includes("@" + BOT_USERNAME)) return true;
+  // رد على رسالة من سعد نفسه بس — مش أي بوت تاني
   const replied = msg.reply_to_message;
   if (replied && replied.from) {
-    if (replied.from.is_bot) return true;
     if ((replied.from.username || "").toLowerCase() === BOT_USERNAME) return true;
   }
   if (t.trim().startsWith("/")) return true;
@@ -252,7 +252,7 @@ async function handleUpdate(env, update) {
     return `متخطى: ${reason}`;
   };
 
-  if (!ALLOWED_CHATS.has(chatId)) return "متخطى: شات مش مسموح";
+  if (!ALLOWED_CHATS.has(chatId)) return await skip("شات مش مسموح");
   if (msg.from && msg.from.is_bot) return await skip("مرسل بوت");
 
   const chatType = (msg.chat && msg.chat.type) || "private";
@@ -356,18 +356,13 @@ function authorized(url, request, env) {
 }
 
 export default {
-  // احتياطي: كل دقيقة يتأكد إن الـwebhook متسجل والاسم مظبوط
+  // احتياطي: كل دقيقة يتأكد إن الـwebhook متسجل
   async scheduled(controller, env, ctx) {
     try {
       const res = await registerWebhook(env);
       await appendLog(env, `كرون: setWebhook ${res && res.ok ? "ok" : JSON.stringify(res)}`);
     } catch (err) {
       await appendLog(env, `كرون: setWebhook فشل ${err}`);
-    }
-    try {
-      await telegram(env, "setMyName", { name: "سعد" });
-    } catch (err) {
-      await appendLog(env, `كرون: setMyName فشل ${err}`);
     }
   },
 
@@ -427,3 +422,4 @@ export default {
     });
   },
 };
+
